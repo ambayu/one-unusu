@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { buildSsoAppDefinitions, LOCAL_DEV_CALLBACKS } from "../src/server/lib/ssoApps.js";
 
 const options = { publicBaseUrl: "http://localhost:5173", prodiBaseUrl: "" };
-const suffixes = ["UNUSU_LMS", "LPPM_UNUSU", "LPM_UNUSU", "ESURAT_UNUSU", "SDM_SARPRAS", "UNUSU_AKREDITASI", "PRODI_UNUSU", "BAKSA_UNUSU", "BAKSI_UNUSU"];
+const suffixes = ["UNUSU_LMS", "LPPM_UNUSU", "LPM_UNUSU", "ESURAT_UNUSU", "SDM_SARPRAS", "UNUSU_AKREDITASI", "PRODI_UNUSU", "BAKSA_UNUSU", "BAKSI_UNUSU", "PORTAL_UNUSU"];
 const callbacks = Object.fromEntries(suffixes.map((suffix) => [
   `SSO_CALLBACK_URL_${suffix}`, `https://${suffix.toLowerCase().replaceAll("_", "-")}.example.org/sso/callback`,
 ]));
 
 const local = buildSsoAppDefinitions({}, { ...options, mode: "local" });
-assert.equal(local.length, 9);
+assert.equal(local.length, 10);
 const frontendPorts = [new URL(options.publicBaseUrl).port, ...local.map((app) => new URL(app.urlRedirect).port)];
 assert.equal(new Set(frontendPorts).size, frontendPorts.length, "Port portal dan callback aplikasi harus berbeda");
 for (const app of local) assert.equal(app.urlRedirect, LOCAL_DEV_CALLBACKS[app.clientId]);

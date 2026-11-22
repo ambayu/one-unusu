@@ -58,6 +58,7 @@ export const LOCAL_DEV_CALLBACKS: Record<string, string> = {
   "70c76ea9b5d5d3a8": "http://localhost:5180/sso/callback", // PRODI UNUSU (Port 5180)
   "e18b6c47291a03df": "http://localhost:5181/sso/callback", // BAKSA UNUSU (Port 5181)
   "f29c7d58302b14ea": "http://localhost:5182/sso/callback", // BAKSI UNUSU (Port 5182)
+  "a9b8c7d6e5f40123": "http://localhost:5184/sso/callback", // PORTAL UTAMA UNUSU (Port 5184)
 };
 
 export function buildSsoAppDefinitions(
@@ -205,6 +206,18 @@ export function buildSsoAppDefinitions(
       urlRedirect: resolveCallback("f29c7d58302b14ea", "BAKSI_UNUSU"),
       targetRoles: JSON.stringify(["ADMIN_BAKSI", "DOSEN", "MAHASISWA", "SUPERADMIN"]),
       order: 9,
+      isActive: true,
+    },
+    {
+      clientId: "a9b8c7d6e5f40123",
+      clientKey: kunci("SSO_CLIENT_KEY_PORTAL_UNUSU") || "portal_client_key_unusu_development_2026",
+      nameApp: "Portal Utama UNUSU",
+      description: "Portal web institusi utama Universitas Nahdlatul Ulama Sumatera Utara.",
+      icon: "Globe",
+      badge: "Portal Resmi",
+      urlRedirect: resolveCallback("a9b8c7d6e5f40123", "PORTAL_UNUSU"),
+      targetRoles: JSON.stringify(["ADMIN_PORTAL", "SUPERADMIN"]),
+      order: 10,
       isActive: true,
     },
   ];

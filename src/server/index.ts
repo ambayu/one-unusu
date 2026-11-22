@@ -5928,19 +5928,19 @@ app.post(
       }
 
       const prodiCode = typeof body.prodiCode === "string" ? body.prodiCode.trim().slice(0, 50) : "";
-      if (!prodiCode) {
-        return res.status(422).json({
-          status: false,
-          message: "Parameter prodiCode wajib disertakan.",
-        });
-      }
+      const lingkupRaw = typeof body.lingkup === "string" ? body.lingkup.trim().toLowerCase() : "";
+      const allowedLingkup = new Set(["universitas", "fakultas", "prodi"]);
 
       const sarprasBaseUrl = (process.env.SARPRAS_BASE_URL || "http://localhost:5009").replace(/\/$/, "");
       const sarprasPublicUrl = (process.env.SARPRAS_PUBLIC_URL || sarprasBaseUrl).replace(/\/$/, "");
 
       const url = new URL(`${sarprasBaseUrl}/api/sarpras/items`);
-      url.searchParams.set("lingkup", "prodi");
-      url.searchParams.set("prodiCode", prodiCode);
+      if (prodiCode) {
+        url.searchParams.set("lingkup", "prodi");
+        url.searchParams.set("prodiCode", prodiCode);
+      } else if (allowedLingkup.has(lingkupRaw)) {
+        url.searchParams.set("lingkup", lingkupRaw);
+      }
 
       const pengendali = new AbortController();
       const batasWaktu = setTimeout(() => pengendali.abort(), 8000);
@@ -5993,7 +5993,7 @@ app.post(
             internet: item.internet ?? null,
             keterangan: item.keterangan ?? null,
             fotoUrl,
-            prodiKode: item.prodi_kode ?? prodiCode,
+            prodiKode: item.prodi_kode ?? (prodiCode || null),
             prodiNama: item.prodi_nama ?? null,
             source: "sarpras",
           };
@@ -6448,6 +6448,249 @@ app.get(
     } catch (error: any) {
       const terputus = error?.name === "AbortError";
       logServerError("GET /api/v2/website/organisasi", error);
+      return res.status(503).json({
+        status: false,
+        message: terputus
+          ? "Portal Prodi tidak menjawab tepat waktu."
+          : "Portal Prodi tidak dapat dihubungi.",
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/v2/website/berita
+ *
+ * Agregasi berita terbit lintas fakultas dan program studi melalui API Hub ONE UNUSU.
+ * Sumber data diteruskan dari Portal Prodi (`GET /api/v1/public/news`) dan disimpan
+ * sementara di memori selama 3 menit.
+ */
+interface BeritaHubItem {
+  id: number;
+  judul: string;
+  slug: string;
+  ringkasan: string | null;
+  gambar: string | null;
+  tanggal_publish: string | null;
+  kategori: string | null;
+  views: number;
+  prodiKode: string | null;
+  prodiNama: string | null;
+  fakultasNama: string | null;
+  url: string | null;
+  sumber: string;
+}
+
+const CACHE_BERITA_MS = 3 * 60 * 1000;
+const cacheBerita = new Map<number, { diambilPada: number; items: BeritaHubItem[] }>();
+
+app.get(
+  "/api/v2/website/berita",
+  serverToServerLimiter,
+  wajibApiKey("/api/v2/website/berita"),
+  async (req: AuthRequest, res: Response) => {    const mulai = Date.now();
+    const limitParam = Number(req.query.limit);
+    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(Math.trunc(limitParam), 1), 24) : 12;
+
+    try {
+      const cached = cacheBerita.get(limit);
+      if (cached && mulai - cached.diambilPada < CACHE_BERITA_MS) {
+        return res.json({
+          status: true,
+          data: cached.items,
+          meta: { total: cached.items.length, limit, sumber: "Portal Prodi UNUSU", cache: true },
+        });
+      }
+
+      const rawProdiBase = (process.env.PRODI_BASE_URL || "http://localhost:5010").replace(/\/$/, "");
+      const prodiBase = rawProdiBase.includes(":5180") ? rawProdiBase.replace(":5180", ":5010") : rawProdiBase;
+      const prodiPublicUrl = (process.env.PRODI_PUBLIC_URL || prodiBase).replace(/\/$/, "");
+
+      const pengendali = new AbortController();
+      const batasWaktu = setTimeout(() => pengendali.abort(), 8000);
+
+      let jawabanProdi: globalThis.Response;
+      try {
+        jawabanProdi = await fetch(`${prodiBase}/api/v1/public/news?limit=${limit}`, {
+          headers: { Accept: "application/json" },
+          signal: pengendali.signal,
+        });
+      } finally {
+        clearTimeout(batasWaktu);
+      }
+
+      if (!jawabanProdi.ok) {
+        return res.status(502).json({
+          status: false,
+          message: `Portal Prodi menolak permintaan berita (HTTP ${jawabanProdi.status}).`,
+          data: [],
+        });
+      }
+
+      const payload = (await jawabanProdi.json()) as {
+        items?: Array<{
+          id: number;
+          title?: string;
+          slug?: string;
+          excerpt?: string | null;
+          thumbnailUrl?: string | null;
+          publishedAt?: string | null;
+          views?: number;
+          category?: { name?: string | null } | null;
+          studyProgramCode?: string | null;
+          studyProgramName?: string | null;
+          facultyName?: string | null;
+          url?: string | null;
+        }>;
+      };
+
+      const rawItems = Array.isArray(payload?.items) ? payload.items : [];
+      const items: BeritaHubItem[] = rawItems.map((item) => {
+        let gambar: string | null = null;
+        if (typeof item.thumbnailUrl === "string" && item.thumbnailUrl.trim()) {
+          const thumb = item.thumbnailUrl.trim();
+          gambar = thumb.startsWith("http://") || thumb.startsWith("https://")
+            ? thumb
+            : `${prodiPublicUrl}/${thumb.replace(/^\/+/, "")}`;
+        }
+
+        return {
+          id: item.id,
+          judul: item.title || "Tanpa Judul",
+          slug: item.slug || String(item.id),
+          ringkasan: item.excerpt ?? null,
+          gambar,
+          tanggal_publish: item.publishedAt ?? null,
+          kategori: item.category?.name ?? item.studyProgramName ?? "Berita Kampus",
+          views: Number(item.views) || 0,
+          prodiKode: item.studyProgramCode ?? null,
+          prodiNama: item.studyProgramName ?? null,
+          fakultasNama: item.facultyName ?? null,
+          url: item.url ?? null,
+          sumber: "prodi-unusu",
+        };
+      });
+
+      cacheBerita.set(limit, { diambilPada: mulai, items });
+      return res.json({
+        status: true,
+        data: items,
+        meta: { total: items.length, limit, sumber: "Portal Prodi UNUSU", cache: false },
+      });
+    } catch (error: unknown) {
+      const err = error instanceof Error ? error : new Error("Gagal mengambil berita");
+      const terputus = err.name === "AbortError";
+      logServerError("GET /api/v2/website/berita", err);
+      return res.status(503).json({
+        status: false,
+        message: terputus
+          ? "Portal Prodi tidak menjawab tepat waktu."
+          : "Portal Prodi tidak dapat dihubungi.",
+        data: [],
+      });
+    }
+  }
+);
+
+/**
+ * GET /api/v2/website/berita/:slug
+ *
+ * Detail satu berita terbit dari Portal Prodi (`GET /api/v1/public/news/:slug`).
+ * Slug hanya unik per tenant, sehingga `prodi` disertakan satu paket dengan slug
+ * yang berasal dari respons agregasi berita.
+ */
+app.get(
+  "/api/v2/website/berita/:slug",
+  serverToServerLimiter,
+  wajibApiKey("/api/v2/website/berita/:slug"),
+  async (req: AuthRequest, res: Response) => {
+    const slug = typeof req.params.slug === "string" ? req.params.slug.trim().slice(0, 200) : "";
+    const prodi = typeof req.query.prodi === "string" ? req.query.prodi.trim().slice(0, 50) : "";
+
+    if (!/^[a-z0-9-]+$/i.test(slug)) {
+      return res.status(422).json({ status: false, message: "Slug berita tidak valid." });
+    }
+
+    try {
+      const rawProdiBase = (process.env.PRODI_BASE_URL || "http://localhost:5010").replace(/\/$/, "");
+      const prodiBase = rawProdiBase.includes(":5180") ? rawProdiBase.replace(":5180", ":5010") : rawProdiBase;
+      const prodiPublicUrl = (process.env.PRODI_PUBLIC_URL || prodiBase).replace(/\/$/, "");
+
+      const url = new URL(`${prodiBase}/api/v1/public/news/${encodeURIComponent(slug)}`);
+      if (prodi) url.searchParams.set("prodi", prodi);
+
+      const pengendali = new AbortController();
+      const batasWaktu = setTimeout(() => pengendali.abort(), 8000);
+
+      let jawabanProdi: globalThis.Response;
+      try {
+        jawabanProdi = await fetch(url.toString(), {
+          headers: { Accept: "application/json" },
+          signal: pengendali.signal,
+        });
+      } finally {
+        clearTimeout(batasWaktu);
+      }
+
+      if (jawabanProdi.status === 404) {
+        return res.status(404).json({ status: false, message: "Berita tidak ditemukan." });
+      }
+      if (!jawabanProdi.ok) {
+        return res.status(502).json({
+          status: false,
+          message: `Portal Prodi menolak permintaan detail berita (HTTP ${jawabanProdi.status}).`,
+        });
+      }
+
+      const payload = (await jawabanProdi.json()) as {
+        success?: boolean;
+        post?: {
+          title?: string;
+          slug?: string;
+          content?: string | null;
+          excerpt?: string | null;
+          thumbnailUrl?: string | null;
+          publishedAt?: string | null;
+          views?: number;
+          category?: { name?: string | null } | null;
+          studyProgramName?: string | null;
+          facultyName?: string | null;
+        };
+      };
+
+      const post = payload?.success ? payload.post : null;
+      if (!post) {
+        return res.status(404).json({ status: false, message: "Berita tidak ditemukan." });
+      }
+
+      let gambar: string | null = null;
+      if (typeof post.thumbnailUrl === "string" && post.thumbnailUrl.trim()) {
+        const thumb = post.thumbnailUrl.trim();
+        gambar = thumb.startsWith("http://") || thumb.startsWith("https://")
+          ? thumb
+          : `${prodiPublicUrl}/${thumb.replace(/^\/+/, "")}`;
+      }
+
+      return res.json({
+        status: true,
+        data: {
+          judul: post.title || "Tanpa Judul",
+          slug: post.slug || slug,
+          isi: post.content ?? post.excerpt ?? "",
+          ringkasan: post.excerpt ?? null,
+          gambar,
+          tanggal_publish: post.publishedAt ?? null,
+          views: Number(post.views) || 0,
+          kategori: post.category?.name ?? post.studyProgramName ?? "Berita Kampus",
+          prodiNama: post.studyProgramName ?? null,
+          fakultasNama: post.facultyName ?? null,
+          sumber: "prodi-unusu",
+        },
+      });
+    } catch (error: unknown) {
+      const err = error instanceof Error ? error : new Error("Gagal mengambil detail berita");
+      const terputus = err.name === "AbortError";
+      logServerError("GET /api/v2/website/berita/:slug", err);
       return res.status(503).json({
         status: false,
         message: terputus

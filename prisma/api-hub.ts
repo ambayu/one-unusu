@@ -104,18 +104,112 @@ export const ENDPOINT_API_HUB: readonly DefinisiEndpoint[] = [
     isPublic: false,
   },
   {
-    name: "Sarana Prasarana Program Studi",
+    name: "Sarana Prasarana Kampus & Program Studi",
     description:
-      "Proxy server-to-server untuk membaca sarana prasarana berlingkup Program Studi dari UNUSU Sarpras untuk website masing-masing prodi.",
+      "Proxy server-to-server untuk membaca sarana prasarana dari UNUSU Sarpras. Sertakan prodiCode untuk lingkup Program Studi, atau kosongkan untuk sarana prasarana lintas kampus / universitas.",
     endpoint: "/api/v2/website/sarpras",
     method: "POST",
     sourceApp: "ONE_UNUSU",
     category: "data",
     exampleRequest:
-      'POST /api/v2/website/sarpras\nContent-Type: application/json\n\n{"client_id":"70c76ea9b5d5d3a8","client_key":"...","prodiCode":"TIF"}',
+      'POST /api/v2/website/sarpras\nContent-Type: application/json\n\n{"client_id":"a9b8c7d6e5f40123","client_key":"...","lingkup":"universitas"}',
     exampleResponse:
       '{"status":true,"data":[{"id":"sarpras-1","kode":"LAB-01","nama":"Lab Komputer Dasar","jenis":"laboratorium","gedung":"Gedung A","fotoUrl":"https://..."}],"meta":{"total":1}}',
     isPublic: false,
+  },
+  {
+    name: "Agregasi Berita Ekosistem UNUSU",
+    description:
+      "Proxy server-to-server berita terbit lintas fakultas dan program studi dari Portal Prodi UNUSU untuk Portal Utama dan aplikasi cabang. Hasil di-cache 3 menit.",
+    endpoint: "/api/v2/website/berita",
+    method: "GET",
+    sourceApp: "ONE_UNUSU",
+    category: "data",
+    exampleRequest:
+      "GET /api/v2/website/berita?limit=12\nAuthorization: Bearer unusu_sec_...",
+    exampleResponse:
+      '{"status":true,"data":[{"id":1,"judul":"Kegiatan Akademik UNUSU","slug":"kegiatan-akademik-unusu","kategori":"Teknik Informatika","prodiNama":"Teknik Informatika","url":"https://..."}],"meta":{"total":1,"limit":12,"sumber":"Portal Prodi UNUSU","cache":false}}',
+    isPublic: false,
+  },
+  {
+    name: "Detail Berita Berdasarkan Slug",
+    description:
+      "Detail satu berita terbit dari Portal Prodi UNUSU (isi lengkap dan galeri), dipakai portal utama untuk halaman baca di dalam domain sendiri.",
+    endpoint: "/api/v2/website/berita/:slug",
+    method: "GET",
+    sourceApp: "ONE_UNUSU",
+    category: "data",
+    exampleRequest:
+      "GET /api/v2/website/berita/kegiatan-akademik-unusu\nAuthorization: Bearer unusu_sec_...",
+    exampleResponse:
+      '{"status":true,"data":{"judul":"Kegiatan Akademik UNUSU","slug":"kegiatan-akademik-unusu","isi":"<p>...</p>","tanggal_publish":"2026-11-20","sumber":"prodi-unusu"}}',
+    isPublic: false,
+  },
+  {
+    name: "Kurikulum & Mata Kuliah Lintas Prodi",
+    description:
+      "Kurikulum aktif seluruh program studi beserta daftar mata kuliah, kredit SKS, dan tautan RPS publik. Filter opsional: prodi, year, semester, search, isActive.",
+    endpoint: "/api/v1/inter-service/kurikulum-prodi",
+    method: "GET",
+    sourceApp: "ONE_UNUSU",
+    category: "data",
+    exampleRequest: "GET /api/v1/inter-service/kurikulum-prodi?prodi=TIF&isActive=true",
+    exampleResponse:
+      '{"success":true,"totalCurriculums":1,"curriculums":[{"id":4,"year":2024,"studyProgram":{"code":"TIF","name":"Teknik Informatika"},"totalCredits":144,"courses":[{"code":"TIF101","name":"Dasar Pemrograman","credits":3,"semesterNumber":1}]}]}',
+    isPublic: true,
+  },
+  {
+    name: "Arsip Dokumen LPM/LPPM",
+    description:
+      "Proxy server-to-server untuk membaca dokumen publik mutu LPM dan penelitian/pengabdian LPPM oleh aplikasi satelit dengan otorisasi client_id dan client_key.",
+    endpoint: "/api/v2/website/dokumen",
+    method: "POST",
+    sourceApp: "ONE_UNUSU",
+    category: "data",
+    exampleRequest:
+      'POST /api/v2/website/dokumen\nContent-Type: application/json\n\n{"client_id":"a9b8c7d6e5f40123","client_key":"...","sumber":"lpm","prodiCode":"TIF"}',
+    exampleResponse:
+      '{"status":true,"app":"lpm","data":[{"id":1,"judul":"Pedoman Akademik","nomor":"01/SK/2026","filePdfUrl":"https://..."}],"meta":{"total":1}}',
+    isPublic: false,
+  },
+  {
+    name: "Katalog Aplikasi SSO ONE UNUSU",
+    description:
+      "Daftar publik seluruh aplikasi aktif yang terhubung ke ekosistem SSO ONE UNUSU beserta origin, ikon, dan lencana kategori.",
+    endpoint: "/api/applications/catalog",
+    method: "GET",
+    sourceApp: "ONE_UNUSU",
+    category: "data",
+    exampleRequest: "GET /api/applications/catalog",
+    exampleResponse:
+      '{"status":true,"data":[{"id":1,"clientId":"50e3ed28134b379d","name":"LMS UNUSU","badge":"Pembelajaran","origin":"http://localhost:5174"}]}',
+    isPublic: true,
+  },
+  {
+    name: "Direktori Layanan Kampus",
+    description:
+      "Daftar tautan layanan dan informasi kampus non-SSO yang dikelola pada portal ONE UNUSU.",
+    endpoint: "/api/directories",
+    method: "GET",
+    sourceApp: "ONE_UNUSU",
+    category: "data",
+    exampleRequest: "GET /api/directories",
+    exampleResponse:
+      '{"status":true,"data":[{"id":1,"title":"SIAKAD UNUSU","url":"https://siakad.unusu.ac.id","category":"Akademik"}]}',
+    isPublic: true,
+  },
+  {
+    name: "Data Induk Dosen & Homebase",
+    description:
+      "Katalog publik data dosen aktif UNUSU lengkap dengan NIDN, homebase prodi, fakultas, jabatan akademik, dan tautan publikasi.",
+    endpoint: "/api/v1/inter-service/dosen",
+    method: "GET",
+    sourceApp: "ONE_UNUSU",
+    category: "data",
+    exampleRequest: "GET /api/v1/inter-service/dosen?search=ahmad",
+    exampleResponse:
+      '{"status":true,"data":[{"id":12,"name":"Dr. Ahmad, M.Kom","nidn":"0101018801","studyProgramName":"Teknik Informatika","facultyName":"Fakultas Ilmu Komputer"}]}',
+    isPublic: true,
   },
 ];
 
@@ -190,6 +284,19 @@ export const KUNCI_API_HUB: readonly DefinisiKunci[] = [
     clientId: "50e3ed28134b379d",
     envKey: "unusu-lms/.env → DIREKTORI_API_KEY",
     endpointDiizinkan: ["/api/v2/website/users"],
+  },
+  {
+    name: "Integrasi Hub — Portal Utama UNUSU",
+    description:
+      "Token server-ke-server Portal Utama UNUSU untuk membaca direktori civitas, organisasi fakultas/prodi, agregasi berita, dan detail berita dari API Hub ONE UNUSU.",
+    clientId: "a9b8c7d6e5f40123",
+    envKey: "unusu-portal-web/.env → ONE_UNUSU_API_KEY",
+    endpointDiizinkan: [
+      "/api/v2/website/users",
+      "/api/v2/website/organisasi",
+      "/api/v2/website/berita",
+      "/api/v2/website/berita/:slug",
+    ],
   },
 ];
 
